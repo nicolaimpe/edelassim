@@ -89,8 +89,10 @@ def get_bdclim(period: slice = slice("2021-11", "2022-06")) -> xr.Dataset:
 
 
 def get_viirs(period: slice = slice("2021-11", "2022-06")) -> xr.Dataset:
-    viirs = valid_snow_cover_fraction_viirs_mf(xr.open_dataset(viirs_file).where(1 - mask)).sel(time=period)
-    return viirs
+    data = xr.open_dataset(viirs_file).where(1 - mask).sel(time=period)
+    data.data_vars["SCF"][:] = valid_snow_cover_fraction_viirs_mf(data.data_vars["SCF"]).values
+    data.data_vars["UNC"][:] = data.data_vars["UNC"] / 100
+    return data
 
 
 def get_spatial_datasets(period: slice = slice("2021-11", "2022-06")) -> tuple[xr.Dataset, ...]:

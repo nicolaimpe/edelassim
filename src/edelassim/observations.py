@@ -1,8 +1,12 @@
 import xarray as xr
 from geospatial_grid.gsgrid import GSGrid
 from geospatial_grid.reprojections import reproject_using_grid
+from mountain_data_binner.mountain_binner import MountainBinnerConfig
 from ndsi_fsc_calibration.snow_cover_products import S2_CLASSES
 from rasterio.enums import Resampling
+
+from edelassim.grids import EdelweissGrandesRoussesGrid
+from edelassim.uncertainty import compute_sigma_obs
 
 # We define Météo-France class encoding via a dictio
 METEOFRANCE_CLASSES = {
@@ -76,10 +80,10 @@ def find_clear_dates_s2(snow_cover_s2: xr.DataArray):
     return good_dates_s2
 
 
-def find_clear_dates_viirs(snow_cover_viirs: xr.DataArray):
+def find_clear_dates_viirs(snow_cover_viirs: xr.DataArray, cloud_cover_threshold: float = 0.45):
     n_data_pixel = snow_cover_viirs.count(dim=("x", "y"))
     cloud_mask_viirs = snow_cover_viirs >= METEOFRANCE_CLASSES["water"]
-    cloud_flag_viirs = cloud_mask_viirs.sum(dim=("x", "y")) / n_data_pixel > 0.45
+    cloud_flag_viirs = cloud_mask_viirs.sum(dim=("x", "y")) / n_data_pixel > cloud_cover_threshold
     good_dates_viirs = cloud_flag_viirs.where(cloud_flag_viirs == 0, drop=True).time.values
     good_dates_viirs = [date.astype("M8[ms]").astype("O") for date in good_dates_viirs]
 
@@ -89,7 +93,7 @@ def find_clear_dates_viirs(snow_cover_viirs: xr.DataArray):
 def valid_snow_cover_fraction_viirs_mf(viirs_mf_data: xr.DataArray) -> xr.DataArray:
     # satellite_fsc_data = viirs_mf_data.where(viirs_mf_data != METEOFRANCE_CLASSES["water"], 0)
     valid_data_mask = viirs_mf_data < METEOFRANCE_CLASSES["water"]
-    valid_snow_cover_fraction = viirs_mf_data.where(valid_data_mask) / METEOFRANCE_CLASSES["snow_cover"][-1]
+    valid_snow_cover_fraction = viirs_mf_data.where(valid_data_mask) / 100
     return valid_snow_cover_fraction
 
 
@@ -97,3 +101,35 @@ def valid_snow_cover_fraction_s2(sentinel2_fsc_data: xr.DataArray) -> xr.DataArr
     valid_data_mask = sentinel2_fsc_data < S2_CLASSES["clouds"]
     valid_snow_cover_fraction = sentinel2_fsc_data.where(valid_data_mask) / S2_CLASSES["snow_cover"][-1]
     return valid_snow_cover_fraction
+
+
+def fsc_sza_unc_processing(
+    obs_file: str, rmse_mapping: xr.DataArray, mountain_binner_config: MountainBinnerConfig
+) -> xr.Dataset:
+    obs = xr.open_dataset(obs_file, mask_and_scale=False, engine="rasterio")
+    fsc_reprojected = reprojection_mf_fsc_l3_to_grid(
+        meteofrance_snow_cover=obs.data_vars["snow_cover_fraction"], output_grid=EdelweissGrandesRoussesGrid()
+    )
+    if (fsc_reprojected <= 200).sum() == 0:
+        return None
+
+    sensor_zenith_reprojected = reproject_using_grid(
+        obs.data_vars["sensor_zenith_angle"],
+        output_grid=EdelweissGrandesRoussesGrid(),
+        nodata=230,
+        resampling_method=1,
+    )
+
+    fsc_reprojected = xr.where(
+        (fsc_reprojected >= 0) * (fsc_reprojected <= METEOFRANCE_CLASSES["snow_cover"][-1]),
+        fsc_reprojected / (METEOFRANCE_CLASSES["snow_cover"][-1] / 100),
+        fsc_reprojected,
+    )
+    sigma_obs = compute_sigma_obs(
+        rmse_mapping=rmse_mapping,
+        mountain_binner_config=mountain_binner_config,
+        fsc_observation=fsc_reprojected,
+        sza_observation=sensor_zenith_reprojected,
+    )
+
+    return xr.Dataset({"SCF": fsc_reprojected, "SZA": sensor_zenith_reprojected, "UNC": sigma_obs})

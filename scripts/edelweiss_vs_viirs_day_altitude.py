@@ -19,11 +19,11 @@ def find_snowline_index(score_dataset: xr.Dataset, snowlines: xr.DataArray):
 if __name__ == "__main__":
     xpids = [
         "assim_viirs_cloudcover055_wy2122_soda_dev",
-        # "assim_viirs_cloudcover055_wy2122_python_pf",
-        # "assim_viirs_cloudcover055_wy2122_sigma_obs_var",
+        "assim_viirs_cloudcover055_wy2122_python_pf",
+        "assim_viirs_cloudcover055_wy2122_python_secant",
     ]
-    plot_labels = ["SODA", "Python", "Sigma var"]
-    period = slice("2021-11", "2022-06-15")
+    plot_labels = ["SODA", "Python", "Python secant"]
+    period = slice("2021-11", "2022-05-15")
 
     fsc_viirs_ol_scores = xr.open_dataset(f"{simulation_folder}/reanalysis/open_loop/scores/fsc/viirs/scores.nc").sel(
         time=period
@@ -128,14 +128,14 @@ if __name__ == "__main__":
         #     linestyle="solid",
         # )
 
-        ax.set_title(
-            "EDELWEISS FSC (D+1) vs VIIRS FSC (D+1 not assimilated) \n Open loop - assimilation absolute ensemble error (AEM)"
+        fig.suptitle(
+            "EDELWEISS FSC (D+1) vs VIIRS FSC (D+1 not assimilated) \n Open loop  - assimilation absolute ensemble error (AEM)"
         )
         ax.legend(loc="upper left")
         ax.set_ylim(-0.5, fsc_viirs_assim_scores.sizes["elevation_min"] - 0.5)
         ax.set_xlim(0, fsc_viirs_assim_scores.sizes["time"])
         ax.set_ylabel("Elevation [m]")
         ax.set_xlabel("Time [day]")
-        # fig.suptitle(plot_labels[idx])
+        ax.set_title(plot_labels[idx])
 
     plt.show()

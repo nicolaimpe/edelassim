@@ -6,6 +6,8 @@ import xarray as xr
 from geospatial_grid.georeferencing import georef_netcdf_rioxarray
 from geospatial_grid.gsgrid import GSGrid
 
+from edelassim.filter import effective_sample_size_xarray
+
 
 def duplicated_particles_from_part_file(part_file: str) -> xr.DataArray:
     date_str = part_file[-14:-4]
@@ -89,6 +91,17 @@ def duplicated_particles_to_grid(duplicated_particles_da: xr.DataArray, grid: GS
 
     out_da = xr.DataArray(data=out_da_values, coords=out_da_coords, dims=("y", "x", "time", "member"))
     return georef_netcdf_rioxarray(data_array=out_da, crs=grid.crs)
+
+
+def estimate_neff_from_duplicated_particles(duplicated_particles: xr.DataArray):
+    particle_occurrence = xr.zeros_like(duplicated_particles)
+    # Compute approximate sample size from duplicated particles
+    for mb in duplicated_particles.coords["member"]:
+        n = (duplicated_particles == mb + 1).sum(dim=("member"))
+        particle_occurrence[{"member": mb}] = n
+    # Normalized Effective sample size mean
+    n_members = particle_occurrence.sizes["member"]
+    return effective_sample_size_xarray(weights=(particle_occurrence / n_members))
 
 
 def alpha_to_grid(alpha_da: xr.DataArray, grid: GSGrid) -> xr.DataArray:
